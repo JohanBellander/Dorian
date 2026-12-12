@@ -83,23 +83,25 @@ enum Chrome {
         }
     }
 
-    private static var launchedAt: Date?
+    private static var launching = false
 
     /// The running Chrome, launching it first if needed and waiting until its
     /// Profiles menu exists.
     static func runningOrLaunch(timeout: Double = 20) async throws -> NSRunningApplication {
         if let app = running, app.isFinishedLaunching { return app }
         // Requests that overlap a launch wait for it instead of starting another instance.
-        if running == nil, launchedAt.map({ Date().timeIntervalSince($0) > timeout }) ?? true {
+        var owner = false
+        defer { if owner { launching = false } }
+        if running == nil, !launching {
             guard let url = appURL else { throw DorianError("Google Chrome (\(bundleID)) is not installed.") }
             log("Chrome not running; launching \(url.path)")
-            launchedAt = Date()
+            launching = true
+            owner = true
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
             // Otherwise Launch Services just activates a headless test Chrome, if one is running.
             configuration.createsNewApplicationInstance = true
-            do { _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration) }
-            catch { launchedAt = nil; throw error }
+            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
         }
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
