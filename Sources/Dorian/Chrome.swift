@@ -31,8 +31,12 @@ enum Chrome {
 
     static var appURL: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
 
+    /// The Chrome the user works in. Test tools (Playwright, Puppeteer) start extra headless
+    /// Chrome processes with a throwaway profile and the same bundle ID; those run as
+    /// background-only apps, so only a regular app counts.
     static var running: NSRunningApplication? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { !$0.isTerminated }
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .first { !$0.isTerminated && $0.activationPolicy == .regular }
     }
 
     struct ProfilesMenu {
@@ -87,6 +91,8 @@ enum Chrome {
             log("Chrome not running; launching \(url.path)")
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
+            // Otherwise Launch Services just activates a headless test Chrome, if one is running.
+            configuration.createsNewApplicationInstance = true
             _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
         }
         let deadline = Date().addingTimeInterval(timeout)
