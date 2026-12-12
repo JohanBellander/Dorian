@@ -18,7 +18,9 @@ app.setActivationPolicy(.accessory)
 
 // This launcher is the active app right after the Dock click, so it can pass
 // activation on to Chrome. Dorian then only has to press the menu item.
-if let chrome = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first {
+// Skip headless test Chromes (background-only), as Dorian does.
+if let chrome = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome")
+    .first(where: { !$0.isTerminated && $0.activationPolicy == .regular }) {
     if #available(macOS 14.0, *) { app.yieldActivation(to: chrome) }
     chrome.activate()
 }

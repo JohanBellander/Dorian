@@ -31,9 +31,10 @@ enum Chrome {
 
     static var appURL: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
 
-    /// The Chrome the user works in. Test tools (Playwright, Puppeteer) start extra headless
-    /// Chrome processes with a throwaway profile and the same bundle ID; those run as
-    /// background-only apps, so only a regular app counts.
+    /// The Chrome the user works in. Test tools (Playwright, Puppeteer) start extra Chrome
+    /// processes with a throwaway profile and the same bundle ID. Headless ones run as
+    /// background-only apps, so only a regular app counts. (A headed test Chrome is regular
+    /// too and can still be picked.)
     static var running: NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .first { !$0.isTerminated && $0.activationPolicy == .regular }
@@ -82,18 +83,23 @@ enum Chrome {
         }
     }
 
+    private static var launchedAt: Date?
+
     /// The running Chrome, launching it first if needed and waiting until its
     /// Profiles menu exists.
     static func runningOrLaunch(timeout: Double = 20) async throws -> NSRunningApplication {
         if let app = running, app.isFinishedLaunching { return app }
-        if running == nil {
+        // Requests that overlap a launch wait for it instead of starting another instance.
+        if running == nil, launchedAt.map({ Date().timeIntervalSince($0) > timeout }) ?? true {
             guard let url = appURL else { throw DorianError("Google Chrome (\(bundleID)) is not installed.") }
             log("Chrome not running; launching \(url.path)")
+            launchedAt = Date()
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
             // Otherwise Launch Services just activates a headless test Chrome, if one is running.
             configuration.createsNewApplicationInstance = true
-            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+            do { _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration) }
+            catch { launchedAt = nil; throw error }
         }
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
